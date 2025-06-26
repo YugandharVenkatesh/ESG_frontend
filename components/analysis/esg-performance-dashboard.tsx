@@ -461,23 +461,40 @@ export default function ESGPerformanceDashboard(props: ESGPerformanceDashboardPr
       if (responseData && responseData.json_output) {
         let parsedJsonOutput: DetailedESGReportData | null = null
         try {
-          if (typeof responseData.json_output === 'string') {
-            const parsed = JSON.parse(responseData.json_output)
+          console.log("json_output received:", responseData.json_output);
+          let parsed = responseData.json_output;
+          if (typeof parsed === 'string') {
+            try {
+              parsed = JSON.parse(parsed);
+            } catch (e) {
+              setError("Failed to parse json_output string.");
+              toast({ title: "Parsing Error", description: "Could not parse detailed report data (invalid JSON).", variant: "destructive" });
+              return;
+            }
+          }
 
-            if (Array.isArray(parsed)) {
-              parsedJsonOutput = { esg_analysis: parsed }
-              console.log("Wrapped array structure for compatibility")
-            } else if (parsed && parsed.esg_analysis && Array.isArray(parsed.esg_analysis)) {
-              parsedJsonOutput = parsed
-            } else {
-              throw new Error("Unexpected data structure")
-            }
+          // Handle various possible structures
+          if (Array.isArray(parsed)) {
+            parsedJsonOutput = { esg_analysis: parsed };
+          } else if (parsed && Array.isArray(parsed.esg_analysis)) {
+            parsedJsonOutput = parsed;
+          } else if (parsed && parsed.data && Array.isArray(parsed.data.esg_analysis)) {
+            // Sometimes backend may wrap in a 'data' property
+            parsedJsonOutput = parsed.data;
+          } else if (
+            parsed && typeof parsed === 'object' &&
+            (Object.keys(parsed).length === 0 || (parsed.status && !parsed.esg_analysis))
+          ) {
+            // Treat as 'no data yet' (status or empty object)
+            setDetailedReportData(null);
+            setLastFetchedDocument(documentToFetch);
+            setShowProgress(false);
+            return;
           } else {
-            if (Array.isArray(responseData.json_output)) {
-              parsedJsonOutput = { esg_analysis: responseData.json_output }
-            } else {
-              parsedJsonOutput = responseData.json_output
-            }
+            setError("Unexpected data structure in detailed report: " + JSON.stringify(parsed));
+            toast({ title: "Data Error", description: "Received unexpected data structure for detailed report. See console for details.", variant: "destructive" });
+            console.error("Unexpected data structure in detailed report:", parsed);
+            return;
           }
         } catch (e) {
           console.error("Error parsing json_output:", e)
@@ -709,7 +726,8 @@ export default function ESGPerformanceDashboard(props: ESGPerformanceDashboardPr
       )
     }
 
-    if (!detailedReportData || !detailedReportData.esg_analysis || !Array.isArray(detailedReportData.esg_analysis) || detailedReportData.esg_analysis.length === 0) {
+    // Show Generate Report button only if not loading and there was an error or no data after auto-fetch
+    if (!isLoading && (!detailedReportData || !detailedReportData.esg_analysis || !Array.isArray(detailedReportData?.esg_analysis) || detailedReportData?.esg_analysis.length === 0)) {
       return (
         <div className="p-4 text-center text-muted-foreground space-y-4">
           <p>No detailed ESG report data available for {currentActiveDocument}.</p>
@@ -718,31 +736,8 @@ export default function ESGPerformanceDashboard(props: ESGPerformanceDashboardPr
             disabled={isLoading}
             className="mt-4"
           >
-            {isLoading ? (
-              <>
-                <div className="h-4 w-4 mr-2 animate-spin rounded-full border-2 border-current border-t-transparent"></div>
-                Generating Report...
-              </>
-            ) : (
-              "Generate Report"
-            )}
+            Generate Report
           </Button>
-          {/* {error && (
-            <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-md">
-              <p className="text-sm text-red-600">
-                <strong>Error:</strong> {error}
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() => fetchDetailedReport(currentActiveDocument, true)}
-                disabled={isLoading}
-              >
-                Try Again
-              </Button>
-            </div>
-          )} */}
         </div>
       )
     }
@@ -751,11 +746,11 @@ export default function ESGPerformanceDashboard(props: ESGPerformanceDashboardPr
       <>
         {viewType === "chart" ? (
           <div className="chart-container" style={{ height: `${chartDimensions.height}px` }} ref={containerRef}>
-            <ESGChart data={detailedReportData.esg_analysis} ref={chartRef} />
+            <ESGChart data={detailedReportData?.esg_analysis ?? []} ref={chartRef} />
           </div>
         ) : (
           <ESGTable
-            data={detailedReportData.esg_analysis}
+            data={detailedReportData?.esg_analysis ?? []}
             isEditing={isEditing}
             onSave={handleSaveReport}
             onCancel={handleCancelEdit}
@@ -766,7 +761,7 @@ export default function ESGPerformanceDashboard(props: ESGPerformanceDashboardPr
         {viewType === 'chart' && (
           <div ref={hiddenContainerRef} style={{ position: 'absolute', left: '-9999px', top: '-9999px', width: `${chartDimensions.width}px`, height: `${chartDimensions.height}px`, overflow: 'hidden' }}>
             <div className="hidden-chart-container" style={{ width: '100%', height: '100%' }}>
-              <ESGChart data={detailedReportData.esg_analysis} ref={hiddenChartRef} />
+              <ESGChart data={detailedReportData?.esg_analysis ?? []} ref={hiddenChartRef} />
             </div>
           </div>
         )}
