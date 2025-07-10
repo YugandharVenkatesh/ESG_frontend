@@ -32,47 +32,39 @@ export default function AuthForm() {
     const [errors, setErrors] = useState({ username: "", password: "", general: "" })
     const { setEmail } = useEmailStore()
 
-    // Clear errors when user starts typing
     const clearErrors = () => {
         setErrors({ username: "", password: "", general: "" })
     }
 
-    const handleLogin = async (e: React.FormEvent) => {
-        console.log('handleLogin called')
-        e.preventDefault() // Prevent form submission
+    const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault()
         setLoading(true)
         clearErrors()
 
-        try {
-            const form = new FormData()
-            form.append("username", formData.username)
-            form.append("password", formData.password)
+        const { username, password } = formData
+        const form = new URLSearchParams()
+        form.append("username", username)
+        form.append("password", password)
 
+        try {
             const response = await api.post("/api/v1/auth/login", form, {
-                headers: { "Content-Type": "multipart/form-data" },
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
             })
 
             if (response.status === 200 && response.data?.access_token) {
-                setEmail(formData.username)
+                setEmail(username)
                 localStorage.setItem("token", response.data.access_token)
                 router.push("/")
-                toast({
-                    title: "Login Successful",
-                    description: "You have been logged in successfully.",
-                })
-            } else {
-                throw new Error("No access token received")
+                toast({ title: "Login Successful", description: "You're in!" })
             }
         } catch (error: any) {
-            console.error("Login error:", error) // Debug log
+            console.error("Login error:", error)
 
             let errorMessage = "Authentication failed. Please check your credentials."
 
-            // Handle different error scenarios
             if (error?.response?.status === 401) {
                 errorMessage = "Invalid username or password"
             } else if (error?.response?.status === 400) {
-                // Handle specific 400 errors
                 const detail = error?.response?.data?.detail
                 if (detail) {
                     if (detail.includes("inactive") || detail.includes("INACTIVE")) {
@@ -93,7 +85,6 @@ export default function AuthForm() {
                 errorMessage = "Server error. Please try again later."
             }
 
-            // Set general error
             setErrors(prev => ({ ...prev, general: errorMessage }))
 
             toast({
@@ -161,22 +152,25 @@ export default function AuthForm() {
                 new_password: newPassword,
             })
 
-            if (response.status === 200 && response.data?.access_token) {
-                localStorage.setItem("token", response.data.access_token)
-                setEmail(formData.username) // Set email in store
-                setResetSuccess(true) // Show success state
+            if (response.status === 200) {
+                setResetSuccess(true)
 
-                // Show success notification
                 toast({
                     title: "✅ Password Reset Successful!",
-                    description: "Your password has been updated and you're now logged in.",
-                    duration: 5000, // Show for 5 seconds
+                    description: "Please login with your new password.",
+                    duration: 3000,
                 })
 
-                // Redirect after showing success message
                 setTimeout(() => {
-                    router.push("/")
-                }, 2000) // 2 second delay
+                    setResetSuccess(false)
+                    setShowResetForm(false)
+                    setResetMode(false)
+                    setResetToken("")
+                    setNewPassword("")
+                    setConfirmPassword("")
+                    setFormData({ username: "", password: "" })
+                    router.push("/login")
+                }, 3200)
             }
         } catch (error: any) {
             const errorMessage = error?.response?.data?.detail || "Invalid or expired reset token."
@@ -197,11 +191,7 @@ export default function AuthForm() {
             <Card className="w-full max-w-md">
                 <CardHeader className="text-center">
                     <CardTitle className="text-2xl font-bold tracking-tight">
-                        {showResetForm
-                            ? "Set New Password"
-                            : resetMode
-                                ? "Reset Password"
-                                : "Login"}
+                        {showResetForm ? "Set New Password" : resetMode ? "Reset Password" : "Login"}
                     </CardTitle>
                     <CardDescription>
                         {showResetForm
@@ -212,141 +202,124 @@ export default function AuthForm() {
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    {/* Show success message */}
-                    {resetSuccess && (
+                    {resetSuccess ? (
                         <div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-md">
                             <div className="flex items-center">
                                 <div className="text-green-600 mr-2">✅</div>
                                 <div>
                                     <p className="text-sm font-medium text-green-800">Password Reset Successful!</p>
-                                    <p className="text-sm text-green-600">Redirecting to dashboard...</p>
+                                    <p className="text-sm text-green-600">Redirecting to login...</p>
                                 </div>
                             </div>
                         </div>
-                    )}
-
-                    {/* Show error message */}
-                    {errors.general && !resetSuccess && (
-                        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md">
-                            <p className="text-sm text-red-600">{errors.general}</p>
-                        </div>
-                    )}
-
-                    {showResetForm ? (
-                        <form onSubmit={(e) => {
-                            e.preventDefault();
-                            void handlePasswordReset(e);
-                        }} className="space-y-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="resetToken">Reset Token</Label>
-                                <Input
-                                    id="resetToken"
-                                    type="text"
-                                    placeholder="Enter reset token from email"
-                                    value={resetToken}
-                                    onChange={(e) => {
-                                        setResetToken(e.target.value)
-                                        clearErrors()
-                                    }}
-                                    required
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="newPassword">New Password</Label>
-                                <Input
-                                    id="newPassword"
-                                    type="password"
-                                    placeholder="Enter new password"
-                                    value={newPassword}
-                                    onChange={(e) => {
-                                        setNewPassword(e.target.value)
-                                        clearErrors()
-                                    }}
-                                    required
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="confirmPassword">Confirm Password</Label>
-                                <Input
-                                    id="confirmPassword"
-                                    type="password"
-                                    placeholder="Confirm new password"
-                                    value={confirmPassword}
-                                    onChange={(e) => {
-                                        setConfirmPassword(e.target.value)
-                                        clearErrors()
-                                    }}
-                                    required
-                                />
-                            </div>
-                            <Button type="submit" className="w-full" disabled={loading || resetSuccess}>
-                                {resetSuccess
-                                    ? "✅ Success! Redirecting..."
-                                    : loading
-                                        ? "Processing..."
-                                        : "Reset Password"}
-                            </Button>
-                        </form>
                     ) : (
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                if (resetMode) {
-                                    void handlePasswordResetRequest(e);
-                                } else {
-                                    void handleLogin(e);
-                                }
-                            }}
-                            className="space-y-4"
-                        >
-                            <div className="space-y-2">
-                                <Label htmlFor="username">Username</Label>
-                                <Input
-                                    id="username"
-                                    type="email"
-                                    placeholder="Enter your email"
-                                    value={formData.username}
-                                    onChange={(e) => {
-                                        setFormData({ ...formData, username: e.target.value })
-                                        clearErrors()
-                                    }}
-                                    className={errors.username ? "border-red-300" : ""}
-                                    required
-                                />
-                                {errors.username && (
-                                    <p className="text-sm text-red-600">{errors.username}</p>
-                                )}
-                            </div>
-
-                            {!resetMode && (
-                                <div className="space-y-2">
-                                    <Label htmlFor="password">Password</Label>
-                                    <Input
-                                        id="password"
-                                        type="password"
-                                        placeholder="Enter your password"
-                                        value={formData.password}
-                                        onChange={(e) => {
-                                            setFormData({ ...formData, password: e.target.value })
-                                            clearErrors()
-                                        }}
-                                        className={errors.password ? "border-red-300" : ""}
-                                        required
-                                    />
-                                    {errors.password && (
-                                        <p className="text-sm text-red-600">{errors.password}</p>
-                                    )}
+                        <>
+                            {errors.general && (
+                                <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md">
+                                    <p className="text-sm text-red-600">{errors.general}</p>
                                 </div>
                             )}
 
-                            <Button type="submit" className="w-full" disabled={loading}>
-                                {loading
-                                    ? "Processing..."
-                                    : resetMode
-                                        ? "Send Reset Email"
-                                        : "Sign In"}
-                            </Button>
-                        </form>
+                            {showResetForm ? (
+                                <form onSubmit={handlePasswordReset} className="space-y-4">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="resetToken">Reset Token</Label>
+                                        <Input
+                                            id="resetToken"
+                                            type="text"
+                                            placeholder="Enter reset token from email"
+                                            value={resetToken}
+                                            onChange={(e) => {
+                                                setResetToken(e.target.value)
+                                                clearErrors()
+                                            }}
+                                            required
+                                        />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label htmlFor="newPassword">New Password</Label>
+                                        <Input
+                                            id="newPassword"
+                                            type="password"
+                                            placeholder="Enter new password"
+                                            value={newPassword}
+                                            onChange={(e) => {
+                                                setNewPassword(e.target.value)
+                                                clearErrors()
+                                            }}
+                                            required
+                                        />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label htmlFor="confirmPassword">Confirm Password</Label>
+                                        <Input
+                                            id="confirmPassword"
+                                            type="password"
+                                            placeholder="Confirm new password"
+                                            value={confirmPassword}
+                                            onChange={(e) => {
+                                                setConfirmPassword(e.target.value)
+                                                clearErrors()
+                                            }}
+                                            required
+                                        />
+                                    </div>
+                                    <Button type="submit" className="w-full" disabled={loading}>
+                                        {loading ? "Processing..." : "Reset Password"}
+                                    </Button>
+                                </form>
+                            ) : (
+                                <form
+                                    onSubmit={(e) => {
+                                        e.preventDefault()
+                                        if (resetMode) {
+                                            handlePasswordResetRequest(e)
+                                        } else {
+                                            handleLogin(e)
+                                        }
+                                    }}
+                                    className="space-y-4"
+                                >
+                                    <div className="space-y-2">
+                                        <Label htmlFor="username">Username</Label>
+                                        <Input
+                                            id="username"
+                                            name="username"
+                                            type="email"
+                                            placeholder="Enter your email"
+                                            value={formData.username}
+                                            onChange={(e) => {
+                                                setFormData({ ...formData, username: e.target.value })
+                                                clearErrors()
+                                            }}
+                                            className={errors.username ? "border-red-300" : ""}
+                                            required
+                                        />
+                                    </div>
+                                    {!resetMode && (
+                                        <div className="space-y-2">
+                                            <Label htmlFor="password">Password</Label>
+                                            <Input
+                                                id="password"
+                                                name="password"
+                                                type="password"
+                                                placeholder="Enter your password"
+                                                value={formData.password}
+                                                onChange={(e) => {
+                                                    setFormData({ ...formData, password: e.target.value })
+                                                    clearErrors()
+                                                }}
+                                                className={errors.password ? "border-red-300" : ""}
+                                                required
+                                            />
+                                        </div>
+                                    )}
+                                    <Button type="submit" className="w-full" disabled={loading}>
+                                        {loading ? "Processing..." : resetMode ? "Send Reset Email" : "Sign In"}
+                                    </Button>
+                                </form>
+                            )}
+                        </>
                     )}
                 </CardContent>
 
@@ -361,9 +334,7 @@ export default function AuthForm() {
                                 clearErrors()
                             }}
                         >
-                            {resetMode
-                                ? "Back to login"
-                                : "Forgot your password?"}
+                            {resetMode ? "Back to login" : "Forgot your password?"}
                         </Button>
                     </CardFooter>
                 )}

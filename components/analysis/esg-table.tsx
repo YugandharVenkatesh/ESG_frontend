@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useState, useEffect } from "react"
+import { Textarea } from "@/components/ui/textarea"
 
 interface ESGTableProps {
   data: any[]
@@ -24,16 +25,25 @@ export default function ESGTable({
 }: ESGTableProps) {
   const [editableData, setEditableData] = useState<any[]>([])
   const [isSaving, setIsSaving] = useState(false)
+  const [pageInputs, setPageInputs] = useState<{ [key: number]: { goal: string; achievement: string } }>({})
 
   useEffect(() => {
-    // Filter and initialize editable data
     const filtered = data?.filter(item =>
       item.Category && item["Target/Goal"] && item.Achievement && item.Trend
     )
     setEditableData(filtered ? [...filtered] : [])
+
+    const initialInputs: { [key: number]: { goal: string; achievement: string } } = {}
+    filtered?.forEach((item, index) => {
+      initialInputs[index] = {
+        goal: Array.isArray(item["Target/Goal"].page) ? item["Target/Goal"].page.join(", ") : "",
+        achievement: Array.isArray(item.Achievement.page) ? item.Achievement.page.join(", ") : ""
+      }
+    })
+    setPageInputs(initialInputs)
   }, [data])
 
-  const handleInputChange = (index: number, field: string, value: string) => {
+  const handleInputChange = (index: number, field: string, value: any) => {
     const newData = [...editableData]
     newData[index][field] = value
     setEditableData(newData)
@@ -53,34 +63,30 @@ export default function ESGTable({
   }
 
   const handleCancel = () => {
-    // Reset to original data
     const filtered = data?.filter(item =>
       item.Category && item["Target/Goal"] && item.Achievement && item.Trend
-    );
-    setEditableData(filtered ? JSON.parse(JSON.stringify(filtered)) : []);
+    )
+    setEditableData(filtered ? JSON.parse(JSON.stringify(filtered)) : [])
+    if (onCancel) onCancel()
+  }
 
-    // Notify parent component
-    if (onCancel) {
-      onCancel();
-    }
-  };
-
-  // Only display rows that have all required fields
-  const displayData = editableData
+  const parsePageString = (raw: string) => {
+    return raw
+      .split(",")
+      .map(p => p.trim())
+      .filter(p => p !== "")
+      .map(p => Number(p))
+      .filter(p => !isNaN(p) && p > 0)
+  }
 
   return (
     <div className="space-y-4">
       {isEditing && (
         <div className="flex justify-end space-x-2">
-          <Button variant="outline" onClick={handleCancel} disabled={isSaving}>
-            Cancel
-          </Button>
-          <Button onClick={handleSave} disabled={isSaving}>
-            {isSaving ? "Saving..." : "Save Changes"}
-          </Button>
+          <Button variant="outline" onClick={handleCancel} disabled={isSaving}>Cancel</Button>
+          <Button onClick={handleSave} disabled={isSaving}>{isSaving ? "Saving..." : "Save Changes"}</Button>
         </div>
       )}
-
       <div className="rounded-md border">
         <Table>
           <TableHeader>
@@ -92,13 +98,14 @@ export default function ESGTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {displayData.map((item, index) => (
+            {editableData.map((item, index) => (
               <TableRow key={index}>
                 <TableCell className="font-medium">
                   {isEditing ? (
                     <Input
                       value={item.Category.trim()}
                       onChange={(e) => handleInputChange(index, "Category", e.target.value)}
+                      className="w-[220px]"
                     />
                   ) : (
                     item.Category.trim()
@@ -107,63 +114,31 @@ export default function ESGTable({
                 <TableCell>
                   {isEditing ? (
                     <div className="flex flex-col gap-2">
-                      <div className="flex gap-2">
-                        <Input
-                          value={item["Target/Goal"].text}
-                          onChange={(e) => handleInputChange(index, "Target/Goal", { ...item["Target/Goal"], text: e.target.value })}
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            const pages = Array.isArray(item["Target/Goal"].page) ? [...item["Target/Goal"].page] : (item["Target/Goal"].page != null ? [item["Target/Goal"].page] : [])
-                            pages.push("")
-                            handleInputChange(index, "Target/Goal", { ...item["Target/Goal"], page: pages })
-                          }}
-                        >+
-                        </Button>
-                      </div>
-                      <div className="flex flex-row flex-wrap gap-2 items-center">
-                        {Array.isArray(item["Target/Goal"].page) && item["Target/Goal"].page.map((p: any, pi: number) => (
-                          <div key={pi} className="flex gap-2 items-center">
-                            <Input
-                              type="number"
-                              min={1}
-                              placeholder="Page"
-                              className="w-20"
-                              value={p ?? ''}
-                              onChange={(e) => {
-                                const pages = [...item["Target/Goal"].page]
-                                pages[pi] = e.target.value === '' ? '' : Number(e.target.value)
-                                handleInputChange(index, "Target/Goal", { ...item["Target/Goal"], page: pages })
-                              }}
-                            />
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              onClick={() => {
-                                const pages = [...item["Target/Goal"].page]
-                                pages.splice(pi, 1)
-                                handleInputChange(index, "Target/Goal", { ...item["Target/Goal"], page: pages })
-                              }}
-                              aria-label="Remove page"
-                            >
-                              ×
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
+                      <Textarea
+                        value={item["Target/Goal"].text}
+                        onChange={(e) => handleInputChange(index, "Target/Goal", { ...item["Target/Goal"], text: e.target.value })}
+                        className="w-full resize-none min-h-[100px]"
+                      />
+                      <Input
+                        type="text"
+                        value={pageInputs[index]?.goal || ""}
+                        onChange={(e) => {
+                          const raw = e.target.value
+                          setPageInputs(prev => ({ ...prev, [index]: { ...prev[index], goal: raw } }))
+                          handleInputChange(index, "Target/Goal", {
+                            ...item["Target/Goal"],
+                            page: parsePageString(raw)
+                          })
+                        }}
+                        placeholder="Enter pages e.g. 1, 2, 5"
+                        className="w-full sm:w-[300px]"
+                      />
                     </div>
                   ) : (
                     <>
                       {item["Target/Goal"].text}
-                      {item["Target/Goal"].page && Array.isArray(item["Target/Goal"].page) && item["Target/Goal"].page.length > 0 && (
-                        <span className="page-number"> (p.{item["Target/Goal"].page.filter((p: any) => p !== '' && p != null).join(', ')})</span>
-                      )}
-                      {item["Target/Goal"].page && !Array.isArray(item["Target/Goal"].page) && item["Target/Goal"].page != null && (
-                        <span className="page-number"> (p.{item["Target/Goal"].page})</span>
+                      {item["Target/Goal"].page && (
+                        <span className="page-number"> (pages: {Array.isArray(item["Target/Goal"].page) ? item["Target/Goal"].page.join(", ") : item["Target/Goal"].page})</span>
                       )}
                     </>
                   )}
@@ -171,63 +146,31 @@ export default function ESGTable({
                 <TableCell>
                   {isEditing ? (
                     <div className="flex flex-col gap-2">
-                      <div className="flex gap-2">
-                        <Input
-                          value={item.Achievement.text}
-                          onChange={(e) => handleInputChange(index, "Achievement", { ...item.Achievement, text: e.target.value })}
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            const pages = Array.isArray(item.Achievement.page) ? [...item.Achievement.page] : (item.Achievement.page != null ? [item.Achievement.page] : [])
-                            pages.push("")
-                            handleInputChange(index, "Achievement", { ...item.Achievement, page: pages })
-                          }}
-                        >+
-                        </Button>
-                      </div>
-                      <div className="flex flex-row flex-wrap gap-2 items-center">
-                        {Array.isArray(item.Achievement.page) && item.Achievement.page.map((p: any, pi: number) => (
-                          <div key={pi} className="flex gap-2 items-center">
-                            <Input
-                              type="number"
-                              min={1}
-                              placeholder="Page"
-                              className="w-20"
-                              value={p ?? ''}
-                              onChange={(e) => {
-                                const pages = [...item.Achievement.page]
-                                pages[pi] = e.target.value === '' ? '' : Number(e.target.value)
-                                handleInputChange(index, "Achievement", { ...item.Achievement, page: pages })
-                              }}
-                            />
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              onClick={() => {
-                                const pages = [...item.Achievement.page]
-                                pages.splice(pi, 1)
-                                handleInputChange(index, "Achievement", { ...item.Achievement, page: pages })
-                              }}
-                              aria-label="Remove page"
-                            >
-                              ×
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
+                      <Textarea
+                        value={item.Achievement.text}
+                        onChange={(e) => handleInputChange(index, "Achievement", { ...item.Achievement, text: e.target.value })}
+                        className="w-full resize-none min-h-[100px]"
+                      />
+                      <Input
+                        type="text"
+                        value={pageInputs[index]?.achievement || ""}
+                        onChange={(e) => {
+                          const raw = e.target.value
+                          setPageInputs(prev => ({ ...prev, [index]: { ...prev[index], achievement: raw } }))
+                          handleInputChange(index, "Achievement", {
+                            ...item.Achievement,
+                            page: parsePageString(raw)
+                          })
+                        }}
+                        placeholder="Enter pages e.g. 3, 4, 6"
+                        className="w-full sm:w-[300px]"
+                      />
                     </div>
                   ) : (
                     <>
                       {item.Achievement.text}
-                      {item.Achievement.page && Array.isArray(item.Achievement.page) && item.Achievement.page.length > 0 && (
-                        <span className="page-number"> (p.{item.Achievement.page.filter((p: any) => p !== '' && p != null).join(', ')})</span>
-                      )}
-                      {item.Achievement.page && !Array.isArray(item.Achievement.page) && item.Achievement.page != null && (
-                        <span className="page-number"> (p.{item.Achievement.page})</span>
+                      {item.Achievement.page && (
+                        <span className="page-number"> (pages: {Array.isArray(item.Achievement.page) ? item.Achievement.page.join(", ") : item.Achievement.page})</span>
                       )}
                     </>
                   )}
@@ -251,7 +194,6 @@ export default function ESGTable({
                     <StatusBadge status={item.Trend.trim()} />
                   )}
                 </TableCell>
-
               </TableRow>
             ))}
           </TableBody>
@@ -263,40 +205,16 @@ export default function ESGTable({
 
 function StatusBadge({ status }: { status: string }) {
   const getStatusProps = (status: string) => {
-    // Trim and uppercase for more reliable comparison
-    const normalizedStatus = status.trim().toUpperCase();
-
-    switch (normalizedStatus) {
-      case "IMPROVED":
-        return {
-          label: "IMPROVED",
-          className: "bg-green-100 text-green-800 hover:bg-green-100",
-        }
-      case "STABLE":
-        return {
-          label: "STABLE",
-          className: "bg-amber-100 text-amber-800 hover:bg-amber-100",
-        }
-      case "NEEDS ATTENTION":
-        return {
-          label: "NEEDS ATTENTION",
-          className: "bg-red-100 text-red-800 hover:bg-red-100",
-        }
-      default:
-        return {
-          label: "Unknown",
-          className: "bg-gray-100 text-gray-800 hover:bg-gray-100",
-        }
+    const normalized = status.trim().toUpperCase()
+    switch (normalized) {
+      case "IMPROVED": return { label: "IMPROVED", className: "bg-green-100 text-green-800 hover:bg-green-100" }
+      case "STABLE": return { label: "STABLE", className: "bg-amber-100 text-amber-800 hover:bg-amber-100" }
+      case "NEEDS ATTENTION": return { label: "NEEDS ATTENTION", className: "bg-red-100 text-red-800 hover:bg-red-100" }
+      default: return { label: "Unknown", className: "bg-gray-100 text-gray-800 hover:bg-gray-100" }
     }
   }
-
   const { label, className } = getStatusProps(status)
-
-  return (
-    <Badge variant="outline" className={className}>
-      {label}
-    </Badge>
-  )
+  return <Badge variant="outline" className={className}>{label}</Badge>
 }
 
 <style jsx global>{`
